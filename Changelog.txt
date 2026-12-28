@@ -1,3 +1,5 @@
+1.4.18	fix label of the URL field (Dutch, IP address with optional port) and typo in config screen
+
 1.4.17	fix SolarEdge Modbus TCP on minimal BusyBox builds (no "xxd -r", no "nc -w"), update total and daily values for plugins without a daily value
 
 1.4.16	fix SolarEdge Modbus TCP hanging forever (nc waits for server to close, Modbus servers don't)
