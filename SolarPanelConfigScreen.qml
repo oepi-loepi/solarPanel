@@ -115,6 +115,11 @@ Screen {
 	property string getPasseText
 	property string sendMailText2
 	property string getPasseText2
+	property string zpCode1 : ""
+	property string zpCode2 : ""
+	property bool zpCodeAsked1 : false
+	property bool zpCodeAsked2 : false
+	property var zpCallback
 	
 
 	FileIO {id: hcb_scsync_Configfile;	source: "file:///mnt/data/qmf/config/config_happ_scsync.xml"}
@@ -122,6 +127,13 @@ Screen {
 	FileIO {id: hcb_rrd_Configfile;	source: "file:///qmf/config/config_hcb_rrd.xml"}
 	FileIO {id: hcb_rrd_Configfile_bak;	source: "file:///qmf/config/config_hcb_rrd.solarpanelbackup"}
 	FileIO {id: solarPanel_refreshtoken;	source: "file:///mnt/data/tsc/appData/solarPanel_refreshtoken.txt"}
+	FileIO {id: solarPanel_refreshtoken2;	source: "file:///mnt/data/tsc/appData/solarPanel_refreshtoken2.txt"}
+
+	Timer {
+		id: zpTimer		//wacht op antwoord van het TSC script
+		repeat: false
+		onTriggered: zpCallback()
+	}
 	FileIO {id: mergeFile1;	source: "solarpanel_merge_prod.txt"}
 	FileIO {id: mergeFile2;	source: "solarpanel_merge_solar.txt"}
 	FileIO {id: pluginFile;	source: "SolarObjectPlugin.js"}
@@ -130,10 +142,10 @@ Screen {
 	onShown: {
 		addCustomTopRightButton("Opslaan")
 		getInverters()
-		sendMailText = "mail versturen"
-		getPasseText = "Eerst mail versturen"
-		sendMailText2 = "mail versturen"
-		getPasseText2 = "Eerst mail versturen"
+		sendMailText = "Vraag code per e-mail"
+		getPasseText = "Eerst code aanvragen"
+		sendMailText2 = "Vraag code per e-mail"
+		getPasseText2 = "Eerst code aanvragen"
 	
 
 		enableSleepToggle.isSwitchedOn = app.enableSleep
@@ -263,6 +275,8 @@ Screen {
 
 /////////////////////////////////////////////////////// SAVE DATA TO TEMPS WHEN SAVE IS CLICKED ON AN INPUTFIELD ///////////////////////////////////////////////
 
+	function saveZpCode1(text) {zpCode1 = text}
+	function saveZpCode2(text) {zpCode2 = text}
 	function saveFieldData1(text) {	tempPassWord = text	}
 	function saveFieldData2(text) {	tempUserName= text	}
 	function saveFieldData3(text) {	tempSiteID= text	}
@@ -724,7 +738,7 @@ Screen {
 				showUpdate2 = false 
 			}
 			
-			if (selectedInverter == "Zonneplan T"){
+			if (selectedInverter2 == "Zonneplan T"){
 				app.zonneplan2=true
 			}else{
 			    app.zonneplan2=false
@@ -957,18 +971,25 @@ Screen {
 			enabled : true;	
 			textColor : "black"
 			buttonText:  sendMailText
-			onClicked: SolarZonneplan.sendZonneplanMailRequest(inputField2.inputText,1)
+			onClicked: SolarZonneplan.requestCode(inputField2.inputText,1)
 			visible:   app.zonneplan
 		}
 		
 		
+		EditTextLabel4421 {
+			id: zpCodeField ; width: isNxt?  parent.width - mytext1.left - 40 : parent.width - mytext1.left - 32; height: isNxt? 35:28;	leftTextAvailableWidth: isNxt? 100:80;
+			leftText: "Code:";	inputText: zpCode1
+			onClicked: {qkeyboard.open("6-cijferige code", zpCode1, saveZpCode1)}
+			visible: app.zonneplan && zpCodeAsked1
+		}
+
 		NewTextLabel {
 			id: getPassw
 			width: isNxt?  parent.width - mytext1.left - 40 : parent.width - mytext1.left - 32
 			height: isNxt ? 40:32
 			buttonActiveColor: "lightgreen" ; buttonHoverColor: "blue";	enabled : true;	textColor : "black"
 			buttonText:  getPasseText
-			onClicked: SolarZonneplan.getPassword(inputField2.inputText,1)
+			onClicked: SolarZonneplan.submitCode(zpCode1,1)
 			visible:   app.zonneplan
 		}
 
@@ -1127,18 +1148,25 @@ Screen {
 			enabled : true;	
 			textColor : "black"
 			buttonText:  sendMailText2
-			onClicked: SolarZonneplan.sendZonneplanMailRequest(inputField2.inputText,2)
+			onClicked: SolarZonneplan.requestCode(inputField22.inputText,2)
 			visible:   app.zonneplan2
 		}
 		
 		
+		EditTextLabel4421 {
+			id: zpCodeField2 ; width: isNxt?  parent.width - mytext1.left - 40 : parent.width - mytext1.left - 32; height: isNxt? 35:28;	leftTextAvailableWidth: isNxt? 100:80;
+			leftText: "Code:";	inputText: zpCode2
+			onClicked: {qkeyboard.open("6-cijferige code", zpCode2, saveZpCode2)}
+			visible: app.zonneplan2 && zpCodeAsked2
+		}
+
 		NewTextLabel {
 			id: getPassw2
 			width: isNxt?  parent.width - mytext1.left - 40 : parent.width - mytext1.left - 32
 			height: isNxt ? 40:32
 			buttonActiveColor: "lightgreen" ; buttonHoverColor: "blue";	enabled : true;	textColor : "black"
 			buttonText:  getPasseText2
-			onClicked: SolarZonneplan.getPassword(inputField2.inputText,2)
+			onClicked: SolarZonneplan.submitCode(zpCode2,2)
 			visible:   app.zonneplan2
 		}
 

@@ -13,53 +13,86 @@
 
 
 	echo "$(date '+%d/%m/%Y %H:%M:%S') TSC script instructed me to do some solar"
+	# ---- Zonneplan (OAuth2 PKCE) ----
+	ZP_API="https://app-api.zonneplan.nl"
+
+	# POST/GET naar Zonneplan: $1 = pad, $2 = uitvoerbestand, $3 = JSON body (leeg = GET), $4 = token, $5 = timeout
+	zp_curl()
+	{
+		rm -f "$2"
+		curl -s --max-time "${5:-7}" \
+			-H "Content-Type: application/json" \
+			-H "Accept: application/json" \
+			-H "x-app-version: 5.10.1" \
+			-H "x-app-environment: production" \
+			${4:+-H "Authorization: Bearer $4"} \
+			${3:+-d "$3"} \
+			-o "$2" -w "Zonneplan $1: HTTP %{http_code}\n" \
+			"$ZP_API/$1"
+	}
+
+	# haal een tekstwaarde uit JSON: $1 = sleutel, $2 = bestand
+	zp_value()
+	{
+		grep -o "\"$1\" *: *\"[^\"]*\"" "$2" 2>/dev/null | head -n 1 | sed 's/^[^:]*: *"//; s/"$//; s#\\/#/#g'
+	}
+
+	# inloggen stap 1: vraag de 6-cijferige code aan (HTTP 403 is hier normaal)
 	if [ -s /var/tmp/zonneplan_mail.txt ]
 	then
-		MAIL=`cat /var/tmp/zonneplan_mail.txt`
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting approval for: $MAIL"
-		curl -H "Content-type: application/x-www-form-urlencoded" -d "email=$MAIL" -X POST https://app-api.zonneplan.nl/auth/request -o /tmp/mail_uid.txt
+		MAIL=`tr -d '\r\n"\\\\' < /var/tmp/zonneplan_mail.txt`
 		rm /var/tmp/zonneplan_mail.txt
+		VERIFIER=`openssl rand -hex 48`
+		CHALLENGE=`printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=\n'`
+		zp_curl oauth/authorize-challenge /tmp/zonneplan_challenge.txt "{\"response_type\":\"code\",\"email\":\"$MAIL\",\"code_challenge\":\"$CHALLENGE\",\"code_challenge_method\":\"S256\",\"source_name\":\"Toon solarPanel 2.0.0\"}"
+		SESSION=`zp_value auth_session /tmp/zonneplan_challenge.txt`
+		if [ -n "$SESSION" ]
+		then
+			( umask 077; printf '%s\n%s\n' "$SESSION" "$VERIFIER" > /var/tmp/zonneplan_auth.txt )
+		fi
 	fi
-	if [ -s /var/tmp/zonneplan_uid.txt ]
+
+	# inloggen stap 2 en 3: code versturen en inwisselen voor tokens
+	if [ -s /var/tmp/zonneplan_otp.txt ]
 	then
-		UID=`cat /var/tmp/zonneplan_uid.txt`
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting approval for: $UID"
-		curl https://app-api.zonneplan.nl/auth/request/$UID -o /tmp/zonneplan_pass.txt
-		rm /var/tmp/zonneplan_uid.txt
+		OTP=`tr -cd '0-9' < /var/tmp/zonneplan_otp.txt`
+		rm /var/tmp/zonneplan_otp.txt
+		rm -f /tmp/zonneplan_tokens.txt
+		SESSION=`sed -n 1p /var/tmp/zonneplan_auth.txt 2>/dev/null`
+		VERIFIER=`sed -n 2p /var/tmp/zonneplan_auth.txt 2>/dev/null`
+		if [ -n "$SESSION" ]
+		then
+			zp_curl oauth/authorize-challenge /tmp/zonneplan_code.txt "{\"auth_session\":\"$SESSION\",\"otp\":\"$OTP\"}" "" 5
+			CODE=`zp_value authorization_code /tmp/zonneplan_code.txt`
+			if [ -n "$CODE" ]
+			then
+				zp_curl oauth/token /tmp/zonneplan_tokens.txt "{\"grant_type\":\"authorization_code\",\"code\":\"$CODE\",\"code_verifier\":\"$VERIFIER\"}" "" 5
+				rm -f /var/tmp/zonneplan_auth.txt
+			fi
+			rm -f /tmp/zonneplan_code.txt
+		fi
 	fi
-	if [ -s /var/tmp/zonneplan_passw.txt ]
-	then
-		EMAIL=`cat /var/tmp/zonneplan_passw.txt | cut -d ";" -f 1`
-		PASSW=`cat /var/tmp/zonneplan_passw.txt | cut -d ";" -f 2`
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting approval for: $EMAIL"
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting approval for: $PASSW"
-		curl -H "Content-type: application/x-www-form-urlencoded" -d "password=$PASSW" -d "grant_type=one_time_password" -d "email=$EMAIL"  -X POST https://app-api.zonneplan.nl/oauth/token -o /tmp/zonneplan_tokens.txt
-		rm /var/tmp/zonneplan_passw.txt
-	fi
+
 	if [ -s /var/tmp/zonneplan_refresh.txt ]
 	then
 		RFTOKEN=`cat /var/tmp/zonneplan_refresh.txt`
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting approval for: $RFTOKEN"
-		curl -H "Content-type: application/x-www-form-urlencoded" -d "grant_type=refresh_token" -d "refresh_token=$RFTOKEN"  -X POST https://app-api.zonneplan.nl/oauth/token -o /tmp/zonneplan_tokens.txt
-		cp /var/tmp/zonneplan_refresh.txt /tmp/zonneplan_old.txt 
 		rm /var/tmp/zonneplan_refresh.txt
+		zp_curl oauth/token /tmp/zonneplan_tokens.txt "{\"grant_type\":\"refresh_token\",\"refresh_token\":\"$RFTOKEN\"}"
 	fi
+
 	if [ -s /var/tmp/zonneplan_step1.txt ]
 	then
 		TOKEN=`cat /var/tmp/zonneplan_step1.txt`
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting step 1 for: $TOKEN"
-		curl -w 'RESP_CODE:%{response_code}' -s -H "Content-type: application/json;charset=utf-8" -H "Authorization: Bearer $TOKEN"   https://app-api.zonneplan.nl/user-accounts/me -o /tmp/zonneplan_response_step1.txt | grep -o  '[1-4][0-9][0-9]'
 		rm /var/tmp/zonneplan_step1.txt
+		zp_curl user-accounts/me /tmp/zonneplan_response_step1.txt "" "$TOKEN"
 	fi
+
 	if [ -s /var/tmp/zonneplan_step2.txt ]
 	then
-		CONNECT=`cat /var/tmp/zonneplan_step2.txt | cut -d ";" -f 1`
-		TOKEN=`cat /var/tmp/zonneplan_step2.txt | cut -d ";" -f 2`
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting step 2 for: $CONNECT"
-		echo "$(date '+%d/%m/%Y %H:%M:%S') Getting step 2 for: $TOKEN"
-		echo "https://app-api.zonneplan.nl/connections/$CONNECT/pv_installation/charts/live"
-		curl -w 'RESP_CODE:%{response_code}' -s -H "Content-type: application/json;charset=utf-8" -H "Authorization: Bearer $TOKEN"   https://app-api.zonneplan.nl/connections/$CONNECT/pv_installation/charts/live -o /tmp/zonneplan_response_step2.txt | grep -o  '[1-4][0-9][0-9]'
+		CONNECT=`cut -d ";" -f 1 < /var/tmp/zonneplan_step2.txt`
+		TOKEN=`cut -d ";" -f 2 < /var/tmp/zonneplan_step2.txt`
 		rm /var/tmp/zonneplan_step2.txt
+		zp_curl "connections/$CONNECT/pv-installation" /tmp/zonneplan_response_step2.txt "" "$TOKEN"
 	fi
 
 	if [ -s /var/tmp/enphase_info.txt ]
