@@ -95,6 +95,7 @@ App {
 	property bool 	enableSleep : false
 
 	property bool 	enablePolling : true
+	property bool 	showProduction : false
 	property string configMsgUuid : ""
 	property string popupString : "SolarPanel instellen en herstarten als nodig" + "..."
 	property string pluginWarning : "Selecteer Inverter"
@@ -109,6 +110,7 @@ App {
 	property string onlinePluginFileName2:""
 	property int inverterCount : 1
 	property int getDataCount : 0
+	property bool inverter1Failed : false
 	property int getDataStepper : 1
 	property bool stepRunning : false
 	property int inverter1CurrentPower
@@ -241,15 +243,16 @@ App {
 		getDataCount++
 
 		if (inverterCount == 2 & getDataCount == 1){
+			inverter1Failed = (v8 != "succes")
 			if (v8 == "succes"){
 				succesTime = Qt.formatDateTime(dateTimeNow,"ddd d-M  hh:mm")
 				inverter1CurrentPower = v0
-				if (typeof v1 == 'undefined' || typeof v1 == 'null' || v1 == null || v1 == 0 || isNaN(v2)){	
+				if (typeof v1 == 'undefined' || typeof v1 == 'null' || v1 == null || v1 == 0 || isNaN(v1)){	
 				}else{ // de api geeft een waarde uit voor het totaal
 					inverter1Total = v1
 				}
 				if (typeof v2 == 'undefined' || typeof v2 == 'null' || v2 == null || isNaN(v2)){
-					inverter1Total = parseFloat(totalValue - yesterdayTotal)
+					inverter1Day = 0 // no daily value: today is derived from the combined total below
 				}else{ // de api geeft een waarde uit voor het dagtotaal
 					inverter1Day = v2
 				}
@@ -262,9 +265,13 @@ App {
 				succesTime = Qt.formatDateTime(dateTimeNow,"ddd d-M  hh:mm")
 				currentPower = parseInt(v0) + inverter1CurrentPower
 
-				if (typeof v1 == 'undefined' || typeof v1 == 'null' || v1 == null || v1 == 0 || isNaN(v2)){	
+				if (typeof v1 == 'undefined' || typeof v1 == 'null' || v1 == null || v1 == 0 || isNaN(v1)){	
+				}else if (typeof v2 == 'undefined' && inverterCount == 2 && inverter1Failed){
+					// total of inverter 1 is missing, so keep the last known combined total
 				}else{ // de api geeft een waarde uit voor het dagtotaal
 					totalValue = parseInt(v1) + inverter1Total
+					// plugin without a daily value and no known total of yesterday: start counting from now
+					if (typeof v2 == 'undefined' && yesterdayTotal == 0) yesterdayTotal = totalValue
 				}
 				
 				if (typeof v2 == 'undefined' || typeof v2 == 'null' || v2 == null || isNaN(v2)){
@@ -287,7 +294,7 @@ App {
 				//todayValue = inverter1Day
 				currentPower = v0
 				totalValue = v1
-				todayValue = v2
+				if (typeof v2 != 'undefined') todayValue = v2
 
 				doData()
 			}
@@ -585,63 +592,82 @@ App {
 		}
 	}
 	
+    // Delay timers — one per independent call chain so they can overlap.
+    //
+    // Each timer stores its callback as a property instead of using
+    // Signal.connect(). The connect() approach accumulates connections on
+    // every call because Qt never removes a slot automatically; after N calls
+    // the signal fires N callbacks and N closures are kept alive forever.
+    // Storing the callback as a property and clearing it in onTriggered avoids
+    // both the accumulation and the dangling closure references.
+
     Timer {
         id: solarDelaytimer1
+        property var callback: null
+        onTriggered: { var fn = callback; callback = null; if (fn) fn() }
     }
-	
-	//delaytimer
+
     function solarDelay(delayTime, cb) {
-		solarDelaytimer1.interval = delayTime
-		solarDelaytimer1.repeat = false
-		solarDelaytimer1.triggered.connect(cb)
+        solarDelaytimer1.stop()       // cancel any pending fire before restarting
+        solarDelaytimer1.interval = delayTime
+        solarDelaytimer1.repeat = false
+        solarDelaytimer1.callback = cb
         solarDelaytimer1.start()
     }
 
 
 	Timer {
         id: zonneplanDelayTimer
+        property var callback: null
+        onTriggered: { var fn = callback; callback = null; if (fn) fn() }
     }
-	
-	//delaytimer
+
     function zonneplanDelay(delayTime, cb) {
-		zonneplanDelayTimer.interval = delayTime
-		zonneplanDelayTimer.repeat = false
-		zonneplanDelayTimer.triggered.connect(cb)
+        zonneplanDelayTimer.stop()
+        zonneplanDelayTimer.interval = delayTime
+        zonneplanDelayTimer.repeat = false
+        zonneplanDelayTimer.callback = cb
         zonneplanDelayTimer.start()
     }
-	
+
 	function zonneplanDelayStop() {
         zonneplanDelayTimer.stop()
+        zonneplanDelayTimer.callback = null
     }
 
 	Timer {
         id: zonneplanRegisterDelayTimer
+        property var callback: null
+        onTriggered: { var fn = callback; callback = null; if (fn) fn() }
     }
-	
-	//delaytimer
+
     function zonneplanRegisterDelay(delayTime, cb) {
-		zonneplanRegisterDelayTimer.interval = delayTime
-		zonneplanRegisterDelayTimer.repeat = false
-		zonneplanRegisterDelayTimer.triggered.connect(cb)
+        zonneplanRegisterDelayTimer.stop()
+        zonneplanRegisterDelayTimer.interval = delayTime
+        zonneplanRegisterDelayTimer.repeat = false
+        zonneplanRegisterDelayTimer.callback = cb
         zonneplanRegisterDelayTimer.start()
     }
-	
-	
+
+
 	Timer {
         id: solarEnphase
+        property var callback: null
+        onTriggered: { var fn = callback; callback = null; if (fn) fn() }
     }
-	
-	//delaytimer
+
     function solarEnphaseDelay(delayTime, cb) {
-		if (debugOutput) console.log("*********SolarPanel Starting timer solarEnphaseDelay")
-		solarEnphase.interval = delayTime
-		solarEnphase.repeat = false
-		solarEnphase.triggered.connect(cb)
+        if (debugOutput) console.log("*********SolarPanel Starting timer solarEnphaseDelay")
+        solarEnphase.stop()
+        solarEnphase.interval = delayTime
+        solarEnphase.repeat = false
+        solarEnphase.callback = cb
         solarEnphase.start()
     }
-	
+
 	function solarEnphaseDelayStop() {
-       solarEnphase.stop()
+        solarEnphase.stop()
+        solarEnphase.callback = null
     }
 	
 	

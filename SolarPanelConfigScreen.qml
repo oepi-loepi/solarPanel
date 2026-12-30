@@ -32,7 +32,7 @@ Screen {
 	property string fieldText2 : "Gebruikersnaam :"
 	property string fieldText3 :  "SiteID:"
 	property string fieldText4 : "API Key:"
-	property string fieldText5 : "URL like \"192.168.10.5\":"
+	property string fieldText5 : "IP-adres (eventueel met poort):"
 	property string fieldText6 : "IDX:"
 
 	property string pluginFile2: ""
@@ -40,7 +40,7 @@ Screen {
 	property string fieldText22 : "Gebruikersnaam :"
 	property string fieldText23 :  "SiteID:"
 	property string fieldText24 : "API Key:"
-	property string fieldText25 : "URL like \"192.168.10.5\":"
+	property string fieldText25 : "IP-adres (eventueel met poort):"
 	property string fieldText26 : "IDX:"
 	
 	property bool field1visible : false
@@ -796,7 +796,7 @@ Screen {
 	
 	Text {
 		id: select1
-		text:  (selectedInverter.length >2 ) ? "Gelecteerde omvormer 1: " + selectedInverter : "Gelecteerd omvormer 1: " +"n/a"
+		text:  (selectedInverter.length >2 ) ? "Geselecteerde omvormer 1: " + selectedInverter : "Geselecteerde omvormer 1: " +"n/a"
 		font {
 			family: qfont.semiBold.name
 			pixelSize: isNxt ? 24:18
@@ -810,7 +810,7 @@ Screen {
 	
 	Text {
 		id: select2
-		text:  (selectedInverter2.length >2 ) ? "Gelecteerde omvormer 2: " + selectedInverter2 : "Gelecteerd omvormer 2: " +"n/a"
+		text:  (selectedInverter2.length >2 ) ? "Geselecteerde omvormer 2: " + selectedInverter2 : "Geselecteerde omvormer 2: " +"n/a"
 		font {
 			family: qfont.semiBold.name
 			pixelSize: isNxt ? 24:18
